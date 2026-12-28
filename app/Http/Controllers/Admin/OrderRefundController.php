@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\OrderRefundRequest;
@@ -14,12 +13,14 @@ use App\Payments\PaymentManager;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use LogicException;
 use Throwable;
 
 /**
  * Partial refund (e.g. one returned book): credit note for the selected
- * quantities, optional restock, refund of the credited amount. The order
- * becomes Refunded once every item and the shipping are credited.
+ * quantities, or for an amount alone (a price reduction), optional restock,
+ * refund of the credited amount. The order becomes Refunded once everything
+ * is credited.
  */
 class OrderRefundController extends Controller
 {
@@ -27,23 +28,26 @@ class OrderRefundController extends Controller
     {
         $quantities = $request->creditQuantities();
 
-        $creditNote = DB::transaction(function () use ($order, $request, $issuer, $quantities): Invoice {
-            $order->load('items.product');
+        try {
+            $creditNote = DB::transaction(function () use ($order, $request, $issuer, $quantities): Invoice {
+                $order->load('items.product');
 
-            $creditNote = $issuer->issueCreditNote($order, $quantities, $request->boolean('include_shipping'));
+                $creditNote = $request->amountCents() > 0
+                    ? $issuer->issueAmountCredit($order, $request->amountCents())
+                    : $issuer->issueCreditNote($order, $quantities, $request->boolean('include_shipping'));
 
-            if ($request->boolean('restock')) {
-                $order->items->each(fn (OrderItem $item) => $item->restock($quantities[$item->id] ?? 0));
-            }
+                if ($request->boolean('restock')) {
+                    $order->items->each(fn (OrderItem $item) => $item->restock($quantities[$item->id] ?? 0));
+                }
 
-            $order->load('items', 'invoices');
+                $order->closeWhenFullyCredited();
 
-            if ($order->isFullyCredited()) {
-                $order->update(['status' => OrderStatus::Refunded, 'cancelled_at' => now()]);
-            }
-
-            return $creditNote;
-        });
+                return $creditNote;
+            });
+        } catch (LogicException) {
+            // Everything these items cost was already credited as an amount.
+            return back()->withErrors(['quantities' => __('Nothing is left to credit for this selection.')]);
+        }
 
         $message = __('Credit note :number issued.', ['number' => $creditNote->number]);
         $payment = $order->payments()->where('status', PaymentStatus::Paid)->latest('id')->first();

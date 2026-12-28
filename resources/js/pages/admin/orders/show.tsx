@@ -7,6 +7,7 @@ import OrderPaymentConfirmationController from '@/actions/App/Http/Controllers/A
 import OrderRefundController from '@/actions/App/Http/Controllers/Admin/OrderRefundController';
 import OrderShipmentController from '@/actions/App/Http/Controllers/Admin/OrderShipmentController';
 import { AddressBlock } from '@/components/shop/address-block';
+import { Field } from '@/components/shop/field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -303,7 +304,7 @@ export default function OrderShow({ order, customer }: Props) {
 
                 {canRefundItems &&
                     can('payments') &&
-                    (refundableItems.length > 0 || shippingRefundable) && (
+                    order.creditable_cents > 0 && (
                         <Card>
                             <CardHeader>
                                 <CardTitle>{t('Refund items')}</CardTitle>
@@ -318,7 +319,7 @@ export default function OrderShow({ order, customer }: Props) {
                                     onBefore={() =>
                                         confirm(
                                             t(
-                                                'Issue a credit note for the selected items and refund the amount?',
+                                                'Issue a credit note and refund the amount?',
                                             ),
                                         )
                                     }
@@ -360,6 +361,20 @@ export default function OrderShow({ order, customer }: Props) {
                                                     );
                                                 })}
                                             </div>
+
+                                            <Field
+                                                label={t(
+                                                    'Or an amount only, gross (price reduction)',
+                                                )}
+                                                name="amount"
+                                                type="number"
+                                                min={0.01}
+                                                max={
+                                                    order.creditable_cents / 100
+                                                }
+                                                step={0.01}
+                                                className="max-w-72"
+                                            />
 
                                             <div className="space-y-2 text-sm">
                                                 {shippingRefundable && (
@@ -407,7 +422,7 @@ export default function OrderShow({ order, customer }: Props) {
                                                 size="sm"
                                                 disabled={processing}
                                             >
-                                                {t('Refund selected items')}
+                                                {t('Refund')}
                                             </Button>
                                         </>
                                     )}

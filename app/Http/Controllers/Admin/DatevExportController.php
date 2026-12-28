@@ -31,7 +31,7 @@ class DatevExportController extends Controller
                 // A later export took its documents over: this file must not be imported any more.
                 'replaced' => $export->invoices_count === 0,
             ]),
-            'unexported_count' => Invoice::query()->whereNull('datev_export_id')->count(),
+            'unexported_count' => Invoice::query()->bookable()->whereNull('datev_export_id')->count(),
             'problems' => DatevExporter::problems(),
             'defaults' => [
                 'from' => now('Europe/Berlin')->subMonthNoOverflow()->startOfMonth()->toDateString(),

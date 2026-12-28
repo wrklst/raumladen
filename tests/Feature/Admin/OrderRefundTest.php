@@ -337,3 +337,76 @@ test('the full credit note stays idempotent', function () {
         ->and(Invoice::query()->where('type', InvoiceType::CreditNote)->count())->toBe(1)
         ->and(OrderItem::query()->sole()->refunded_quantity)->toBe(2);
 });
+
+test('an amount alone is credited over all tax rates of the invoice and refunded', function () {
+    $client = fakeMollieRefundOk();
+    $product = Product::factory()->create(['stock' => 1]);
+    $order = invoicedOrder([[$product, 1, 1000, 70, 0, 7], [Product::factory()->create(), 1, 1000, 190, 0, 19]], 'mollie');
+
+    $this->post(route('admin.orders.refund', $order), ['amount' => '5.00', 'restock' => '1'])->assertSessionHasNoErrors();
+
+    $credit = creditNotes($order)->sole();
+
+    expect($credit->total_gross_cents)->toBe(500)
+        ->and(collect($credit->snapshot['tax_groups'])->sum('gross'))->toBe(500)
+        ->and(collect($credit->snapshot['tax_groups'])->pluck('gross')->all())->toBe([263, 237])
+        ->and(collect($credit->snapshot['tax_groups'])->every(fn (array $group) => $group['gross'] === $group['net'] + $group['tax']))->toBeTrue()
+        ->and($credit->snapshot['lines'][0]['name'])->toBe('Preisnachlass')
+        ->and($order->items[0]->refresh()->refunded_quantity)->toBe(0)
+        ->and($product->refresh()->stock)->toBe(1)
+        ->and($order->payments()->sole()->refunded_cents)->toBe(500)
+        ->and($order->refresh()->status)->toBe(OrderStatus::Paid);
+    $client->assertSentCount(1);
+});
+
+test('after an amount credit all credit notes together still make exactly the invoice', function (Closure $finish) {
+    $order = invoicedOrder([[Product::factory()->create(), 3, 2710, 190, 100, 7], [Product::factory()->create(), 1, 1000, 190, 0, 19]], shipping: [458, 32]);
+
+    $this->post(route('admin.orders.refund', $order), ['amount' => '7.77'])->assertSessionHasNoErrors();
+    $finish($this, $order);
+
+    $sum = [];
+
+    foreach (creditNotes($order) as $credit) {
+        foreach ($credit->snapshot['tax_groups'] as $group) {
+            foreach (['net', 'tax', 'gross'] as $part) {
+                $sum[(int) $group['rate']][$part] = ($sum[(int) $group['rate']][$part] ?? 0) + $group[$part];
+            }
+        }
+    }
+
+    expect($sum)->toEqual(collect($order->tax_summary)->mapWithKeys(fn (array $group) => [(int) $group['rate'] => ['net' => $group['net'], 'tax' => $group['tax'], 'gross' => $group['gross']]])->all())
+        ->and($order->refresh()->status)->toBe(OrderStatus::Refunded);
+})->with([
+    'cancelled' => [fn (object $test, Order $order) => $test->post(route('admin.orders.cancel', $order))->assertRedirect()],
+    'item by item' => [function (object $test, Order $order) {
+        refundItems($test, $order, [2])->assertSessionHasNoErrors();
+        refundItems($test, $order, [0, 1])->assertSessionHasNoErrors();
+        refundItems($test, $order, [1], ['include_shipping' => '1'])->assertSessionHasNoErrors();
+    }],
+    'by amount' => [fn (object $test, Order $order) => $test->post(route('admin.orders.refund', $order), ['amount' => (string) (($order->total_cents - 777) / 100)])->assertSessionHasNoErrors()],
+]);
+
+test('an amount is refused when it exceeds what is left or comes with items', function () {
+    $order = invoicedOrder([[Product::factory()->create(), 1, 1000, 70, 0, 7]]);
+
+    $this->post(route('admin.orders.refund', $order), ['amount' => '10.71'])->assertSessionHasErrors('amount');
+    $this->post(route('admin.orders.refund', $order), ['amount' => '-1'])->assertSessionHasErrors('amount');
+    $this->post(route('admin.orders.refund', $order), ['amount' => '1.005'])->assertSessionHasErrors('amount');
+    refundItems($this, $order, [1], ['amount' => '1'])->assertSessionHasErrors('amount');
+
+    expect(creditNotes($order))->toHaveCount(0);
+});
+
+test('items whose whole price was already credited as an amount are not credited again', function () {
+    $order = invoicedOrder([[Product::factory()->create(), 2, 2000, 140, 0, 7], [Product::factory()->create(), 1, 1000, 190, 0, 19]]);
+    // Everything at 7 % is gone, 19 % is still open.
+    app(InvoiceIssuer::class)->issueAmountCredit($order, 1);
+    refundItems($this, $order, [2])->assertSessionHasNoErrors();
+
+    $total = creditNotes($order)->sum('total_gross_cents');
+    refundItems($this, $order, [0, 1])->assertSessionHasNoErrors();
+
+    expect($total)->toBeLessThanOrEqual(2141)
+        ->and(creditNotes($order)->sum('total_gross_cents'))->toBe($order->total_cents);
+});

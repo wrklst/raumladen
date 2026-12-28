@@ -129,7 +129,7 @@ export type OrderItem = {
 export type InvoiceSummary = {
     id: number;
     number: string;
-    type: 'invoice' | 'credit_note';
+    type: 'invoice' | 'credit_note' | 'cancellation';
     issued_at: string;
     total_gross_cents: number;
 };
@@ -177,6 +177,7 @@ export type Order = {
     paid_at: string | null;
     shipped_at: string | null;
     cancelled_at: string | null;
+    creditable_cents: number;
     shipping_refunded?: boolean;
     items?: OrderItem[];
     invoices?: InvoiceSummary[];

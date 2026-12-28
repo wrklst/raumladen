@@ -19,6 +19,7 @@ class OrderRefundRequest extends FormRequest
         return [
             'quantities' => ['nullable', 'array'],
             'quantities.*' => ['nullable', 'integer', 'min:0'],
+            'amount' => ['nullable', 'numeric', 'decimal:0,2', 'gt:0'],
             'include_shipping' => ['boolean'],
             'restock' => ['boolean'],
         ];
@@ -48,6 +49,16 @@ class OrderRefundRequest extends FormRequest
                 return;
             }
 
+            if ($this->amountCents() > 0) {
+                if ($this->creditQuantities() !== [] || $this->boolean('include_shipping')) {
+                    $validator->errors()->add('amount', __('Choose either items or an amount.'));
+                } elseif ($this->amountCents() > $order->creditableCents()) {
+                    $validator->errors()->add('amount', __('The amount exceeds what is still refundable.'));
+                }
+
+                return;
+            }
+
             $selected = false;
 
             foreach ($this->creditQuantities() as $itemId => $quantity) {
@@ -70,6 +81,11 @@ class OrderRefundRequest extends FormRequest
                 $validator->errors()->add('quantities', 'Select at least one item or the shipping.');
             }
         }];
+    }
+
+    public function amountCents(): int
+    {
+        return (int) round((float) $this->validated('amount') * 100);
     }
 
     /**

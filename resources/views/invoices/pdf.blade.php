@@ -97,7 +97,7 @@
             <p><strong>{{ $s['tax_note'] }}</strong></p>
         @endif
         @if($isCredit)
-            <p>{{ __('This credit note cancels the referenced invoice. The amount will be refunded via the original payment method.') }}</p>
+            <p>{{ __('This credit note corrects the referenced invoice. The amount will be refunded via the original payment method.') }}</p>
         @elseif($s['payment']['paid_at'])
             <p>{{ __('Paid on :date via :method. Thank you for your order.', ['date' => \Carbon\Carbon::parse($s['payment']['paid_at'])->translatedFormat('d.m.Y'), 'method' => ucfirst((string) $s['payment']['gateway'])]) }}</p>
         @else

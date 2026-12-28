@@ -68,6 +68,7 @@ class DatevExporter
 
         return DB::transaction(function () use ($from, $to, $userId, $includeExported): DatevExport {
             $invoices = Invoice::query()
+                ->bookable()
                 ->whereDate('issued_at', '>=', $from->toDateString())
                 ->whereDate('issued_at', '<=', $to->toDateString())
                 ->when(! $includeExported, fn ($query) => $query->whereNull('datev_export_id'))

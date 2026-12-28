@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\InvoiceType;
 use App\Enums\OrderStatus;
 use App\Enums\TaxTreatment;
 use Database\Factories\OrderFactory;
@@ -136,7 +137,33 @@ class Order extends Model
      */
     public function isFullyCredited(): bool
     {
-        return $this->items->every(fn (OrderItem $item) => $item->refundableQuantity() === 0) && $this->shippingCredited();
+        return ($this->items->every(fn (OrderItem $item) => $item->refundableQuantity() === 0) && $this->shippingCredited())
+            || ($this->invoices->isNotEmpty() && $this->creditableCents() === 0);
+    }
+
+    /**
+     * What credit notes have not returned yet of the invoice.
+     */
+    public function creditableCents(): int
+    {
+        return $this->invoices->where('type', InvoiceType::Invoice)->sum('total_gross_cents') - $this->creditedCents();
+    }
+
+    public function creditedCents(): int
+    {
+        return $this->invoices->where('type', InvoiceType::CreditNote)->sum('total_gross_cents');
+    }
+
+    /**
+     * After a credit note: with nothing left to credit the order is refunded.
+     */
+    public function closeWhenFullyCredited(): void
+    {
+        $this->load('items', 'invoices');
+
+        if ($this->isFullyCredited()) {
+            $this->update(['status' => OrderStatus::Refunded, 'cancelled_at' => now()]);
+        }
     }
 
     /**

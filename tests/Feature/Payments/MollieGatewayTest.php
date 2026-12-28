@@ -1,11 +1,15 @@
 <?php
 
+use App\Enums\InvoiceType;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
+use App\Invoicing\InvoiceIssuer;
 use App\Mail\OrderConfirmation;
 use App\Models\CustomerGroup;
+use App\Models\Invoice;
 use App\Models\Order;
 use App\Payments\MollieGateway;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -175,6 +179,74 @@ test('refunding sends the amount to Mollie and records it', function () {
 
     expect($payment->refresh()->refunded_cents)->toBe(1070)->and($payment->status)->toBe(PaymentStatus::Refunded);
     $client->assertSent(CreatePaymentRefundRequest::class);
+});
+
+test('a refund made at Mollie itself gets its credit note, once', function () {
+    Exceptions::fake();
+    $order = openMollieOrder();
+    $order->items()->create([
+        'name' => 'Testbuch', 'sku' => 'BK-1', 'quantity' => 1, 'unit_price_cents' => 1070, 'tax_class' => 'reduced', 'tax_rate' => 7,
+        'tax_category' => 'S', 'discount_cents' => 0, 'line_net_cents' => 1000, 'line_tax_cents' => 70, 'line_gross_cents' => 1070,
+    ]);
+    [$gateway] = mollieWith([GetPaymentRequest::class => molliePayment('paid', ['paidAt' => '2026-06-15T12:05:00+00:00'])]);
+    $gateway->sync($order->payments()->sole());
+
+    [$gateway] = mollieWith([GetPaymentRequest::class => molliePayment('paid', ['amountRefunded' => ['value' => '3.00', 'currency' => 'EUR']])]);
+    $gateway->sync($order->payments()->sole());
+    $gateway->sync($order->payments()->sole());
+
+    expect($order->refresh()->creditedCents())->toBe(300)
+        ->and($order->invoices()->where('type', InvoiceType::CreditNote)->count())->toBe(1)
+        ->and($order->payments()->sole()->refunded_cents)->toBe(300)
+        ->and($order->status)->toBe(OrderStatus::Paid);
+
+    [$gateway] = mollieWith([GetPaymentRequest::class => molliePayment('paid', ['amountRefunded' => ['value' => '10.70', 'currency' => 'EUR']])]);
+    $gateway->sync($order->payments()->sole());
+    $gateway->sync($order->payments()->sole());
+
+    expect($order->refresh()->creditedCents())->toBe(1070)
+        ->and($order->payments()->sole()->status)->toBe(PaymentStatus::Refunded)
+        ->and($order->refresh()->status)->toBe(OrderStatus::Refunded);
+});
+
+test('a refund at Mollie that a credit note already covers gets no second one', function () {
+    $order = openMollieOrder();
+    [$gateway] = mollieWith([GetPaymentRequest::class => molliePayment('paid', ['paidAt' => '2026-06-15T12:05:00+00:00'])]);
+    $gateway->sync($order->payments()->sole());
+    // The shop's own refund failed after the credit note, so it was made at Mollie by hand.
+    app(InvoiceIssuer::class)->issueAmountCredit($order, 300);
+
+    [$gateway] = mollieWith([GetPaymentRequest::class => molliePayment('paid', ['amountRefunded' => ['value' => '3.00', 'currency' => 'EUR']])]);
+    $gateway->sync($order->payments()->sole());
+
+    expect($order->invoices()->where('type', InvoiceType::CreditNote)->count())->toBe(1)
+        ->and($order->payments()->sole()->refunded_cents)->toBe(300);
+});
+
+test('money for an abandoned order is sent back with a cancellation receipt and no revenue', function () {
+    Exceptions::fake();
+    $order = openMollieOrder();
+    $order->update(['status' => OrderStatus::Cancelled, 'placed_at' => null]);
+    [$gateway] = mollieWith([
+        GetPaymentRequest::class => molliePayment('paid', ['paidAt' => '2026-06-15T12:05:00+00:00']),
+        CreatePaymentRefundRequest::class => MockResponse::created([
+            'resource' => 'refund', 'id' => 're_1', 'status' => 'queued', 'amount' => ['value' => '10.70', 'currency' => 'EUR'],
+            'paymentId' => 'tr_123', 'createdAt' => '2026-06-15T12:00:00+00:00', '_links' => [],
+        ], 'refund'),
+    ]);
+
+    $gateway->sync($order->payments()->sole());
+
+    $receipt = $order->invoices()->sole();
+
+    expect($receipt->type)->toBe(InvoiceType::Cancellation)
+        ->and($receipt->number)->toBe('ST-00001')
+        ->and($receipt->only(['total_net_cents', 'total_tax_cents', 'total_gross_cents']))->toBe(['total_net_cents' => 1070, 'total_tax_cents' => 0, 'total_gross_cents' => 1070])
+        ->and($receipt->snapshot['payment']['gateway_id'])->toBe('tr_123')
+        ->and(Storage::disk('local')->get($receipt->pdf_path))->toStartWith('%PDF')
+        ->and($order->payments()->sole()->refunded_cents)->toBe(1070)
+        ->and(Invoice::query()->bookable()->count())->toBe(0)
+        ->and(app(InvoiceIssuer::class)->issueCancellation($order, $order->payments()->sole())->is($receipt))->toBeTrue();
 });
 
 test('the gateway is available only with an API key', function () {
