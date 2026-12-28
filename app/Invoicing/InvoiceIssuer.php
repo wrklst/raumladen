@@ -19,7 +19,7 @@ use RuntimeException;
  */
 class InvoiceIssuer
 {
-    public function __construct(private InvoicePdf $pdf) {}
+    public function __construct(private InvoicePdf $pdf, private Journal $journal) {}
 
     public function issueInvoice(Order $order): Invoice
     {
@@ -158,15 +158,24 @@ class InvoiceIssuer
             'snapshot' => $snapshot,
         ]);
 
+        $pdf = $this->pdf->render($invoice);
         $path = sprintf('invoices/%s/%s.pdf', substr($snapshot['issued_at'], 0, 4), $number);
 
         // put() returns false on a disk that cannot be written: without the file there is no
         // document, so the surrounding transaction takes the invoice and its number back.
-        if (! Storage::disk(config('shop.invoice.disk'))->put($path, $this->pdf->render($invoice))) {
+        if (! Storage::disk(config('shop.invoice.disk'))->put($path, $pdf)) {
             throw new RuntimeException("The PDF of document {$number} could not be stored.");
         }
 
-        $invoice->update(['pdf_path' => $path]);
+        $invoice->update(['pdf_path' => $path, 'pdf_sha256' => hash('sha256', $pdf)]);
+
+        $this->journal->record(Journal::DOCUMENT_ISSUED, [
+            'number' => $number,
+            'type' => $type->value,
+            'issued_at' => $snapshot['issued_at'],
+            'total_gross_cents' => $invoice->total_gross_cents,
+            'pdf_sha256' => $invoice->pdf_sha256,
+        ]);
 
         return $invoice;
     }

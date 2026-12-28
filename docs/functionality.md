@@ -138,6 +138,13 @@ net price is derived from that and the rate of the destination applied.
 - **Partial refunds**: single items, quantities or the shipping cost, each
   with its own credit note. The amounts of several partial credit notes add
   up exactly to the invoice.
+- **Unchangeable**: issued documents, DATEV exports and the journal cannot be
+  changed or deleted, neither in the backend nor by a database query (triggers
+  refuse it). The journal records every document, every export and every change
+  of the seller, payment, shipping, tax and DATEV settings with its old and new
+  value; each entry carries the hash of the one before. Every night
+  `php artisan documents:verify` compares documents, files and journal, and
+  mails what does not match to the seller's address.
 - **DATEV export**: bookings as a DATEV-format file for a date range, with
   accounts per tax treatment, consultant and client number from the
   settings. An export starts only when these are complete. Each document is

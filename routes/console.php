@@ -13,3 +13,6 @@ Schedule::command('orders:cancel-unpaid')->everyFifteenMinutes();
 
 // Visitor statistics older than thirteen months are deleted.
 Schedule::command('model:prune', ['--model' => [SiteEvent::class]])->daily();
+
+// Issued documents, DATEV files and the journal are checked for changes every night.
+Schedule::command('documents:verify')->dailyAt('03:30');

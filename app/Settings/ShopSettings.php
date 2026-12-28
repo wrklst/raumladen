@@ -2,12 +2,14 @@
 
 namespace App\Settings;
 
+use App\Invoicing\Journal;
 use App\Models\Setting;
 use Closure;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -28,6 +30,9 @@ use Illuminate\Validation\Rule;
 class ShopSettings
 {
     private const string CACHE_KEY = 'shop:settings';
+
+    /** Groups that decide what is printed on documents and booked: their changes go to the journal. */
+    private const array JOURNALED = ['seller', 'payment', 'shipping', 'tax', 'datev'];
 
     /**
      * Groups of fields, in the order of the settings page.
@@ -228,6 +233,17 @@ class ShopSettings
      */
     public static function save(string $group, array $input): void
     {
+        DB::transaction(fn () => self::store($group, $input));
+
+        Cache::forget(self::CACHE_KEY);
+        self::apply();
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    private static function store(string $group, array $input): void
+    {
         if ($group === 'datev') {
             $input = self::followChart($input);
         }
@@ -255,14 +271,31 @@ class ShopSettings
                     'bool' => (bool) $value,
                     'lines' => array_values(array_filter(array_map(trim(...), preg_split('/\R/', (string) $value) ?: []))),
                     default => $value === '' ? null : $value,
-                });
+                }, JSON_THROW_ON_ERROR);
+            }
+
+            if (in_array($group, self::JOURNALED, true)) {
+                self::journal($field, $stored);
             }
 
             Setting::query()->updateOrCreate(['key' => $field['path']], ['value' => $stored]);
         }
+    }
 
-        Cache::forget(self::CACHE_KEY);
-        self::apply();
+    /**
+     * Old and new value of a changed field; of a secret only that it was changed.
+     *
+     * @param  array<string, mixed>  $field
+     */
+    private static function journal(array $field, string $stored): void
+    {
+        $secret = $field['type'] === 'secret';
+        $old = $secret ? null : (config($field['path']) === '' ? null : config($field['path']));
+        $new = $secret ? null : json_decode($stored, true);
+
+        if ($secret || $old !== $new) {
+            app(Journal::class)->record(Journal::SETTING_CHANGED, ['setting' => $field['path'], ...($secret ? [] : ['old' => $old, 'new' => $new])]);
+        }
     }
 
     /**

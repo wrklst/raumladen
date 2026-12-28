@@ -2,6 +2,7 @@
 
 namespace App\Settings;
 
+use App\Invoicing\DocumentLock;
 use App\Models\Page;
 
 /**
@@ -80,6 +81,10 @@ class GoLiveCheck
 
         if (! str_starts_with((string) config('app.url'), 'https://')) {
             $problems[] = __('Server: APP_URL is not https.');
+        }
+
+        if (! DocumentLock::installed()) {
+            $problems[] = __('The database does not protect issued documents. Run php artisan documents:lock.');
         }
 
         return $problems;
