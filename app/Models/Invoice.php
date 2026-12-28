@@ -25,11 +25,12 @@ use LogicException;
  * @property int $total_gross_cents
  * @property array<string, mixed> $snapshot
  * @property string|null $pdf_path
+ * @property string|null $pdf_sha256
  * @property int|null $datev_export_id
  */
 #[Fillable([
     'type', 'number', 'order_id', 'references_invoice_id', 'issued_at', 'currency',
-    'total_net_cents', 'total_tax_cents', 'total_gross_cents', 'snapshot', 'pdf_path',
+    'total_net_cents', 'total_tax_cents', 'total_gross_cents', 'snapshot', 'pdf_path', 'pdf_sha256',
 ])]
 class Invoice extends Model
 {
@@ -41,7 +42,7 @@ class Invoice extends Model
         static::updating(function (Invoice $invoice): void {
             $dirty = array_keys($invoice->getDirty());
 
-            $fillOnce = $invoice->getOriginal('pdf_path') === null ? ['pdf_path'] : [];
+            $fillOnce = array_filter(['pdf_path', 'pdf_sha256'], fn (string $column): bool => $invoice->getOriginal($column) === null);
             $illegal = array_diff($dirty, self::MUTABLE_AFTER_ISSUE, $fillOnce);
 
             if ($illegal !== []) {

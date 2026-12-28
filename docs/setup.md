@@ -145,7 +145,14 @@ php artisan schedule:run
 ```
 
 It cancels unpaid orders after the configured number of days, which returns
-their stock, and deletes visitor statistics older than thirteen months.
+their stock, deletes visitor statistics older than thirteen months, and checks
+every night that issued documents are unchanged.
+
+**Database rights.** The migrations create triggers that keep issued documents
+from being changed or deleted. MySQL refuses that to an ordinary user while
+binary logging is on, unless `log_bin_trust_function_creators` is set to `1`.
+The shop installs without them, but **Before going live** names the gap: set
+the variable (or use a privileged user) and run `php artisan documents:lock`.
 
 ### Deploy script
 

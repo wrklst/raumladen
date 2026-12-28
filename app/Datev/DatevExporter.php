@@ -3,6 +3,7 @@
 namespace App\Datev;
 
 use App\Enums\TaxTreatment;
+use App\Invoicing\Journal;
 use App\Models\DatevExport;
 use App\Models\Invoice;
 use Carbon\CarbonInterface;
@@ -16,7 +17,7 @@ use RuntimeException;
  */
 class DatevExporter
 {
-    public function __construct(private DatevExtfWriter $writer) {}
+    public function __construct(private DatevExtfWriter $writer, private Journal $journal) {}
 
     /**
      * What DATEV would refuse the file for before it reads a booking.
@@ -102,6 +103,12 @@ class DatevExporter
             $export->update(['path' => $path, 'sha256' => hash('sha256', $csv)]);
 
             Invoice::query()->whereKey($invoices->modelKeys())->update(['datev_export_id' => $export->id]);
+
+            $this->journal->record(Journal::DATEV_EXPORTED, [
+                'file' => basename($path),
+                'sha256' => $export->sha256,
+                'documents' => $invoices->pluck('number')->all(),
+            ]);
 
             return $export;
         });
