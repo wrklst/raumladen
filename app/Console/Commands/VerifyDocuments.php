@@ -90,7 +90,7 @@ class VerifyDocuments extends Command
 
         foreach (Invoice::query()->select(['id', 'number', 'pdf_path', 'pdf_sha256'])->orderBy('id')->lazy() as $invoice) {
             if (! $this->isUnchanged(config('shop.invoice.disk'), $invoice->pdf_path, $invoice->pdf_sha256)) {
-                $problems[] = __('Document :number: the PDF is missing or was changed.', ['number' => $invoice->number]);
+                $problems[] = __('Document :number: the PDF is missing, unreadable or was changed.', ['number' => $invoice->number]);
             }
         }
 
@@ -106,7 +106,7 @@ class VerifyDocuments extends Command
 
         foreach (DatevExport::query()->orderBy('id')->lazy() as $export) {
             if (! $this->isUnchanged('local', $export->path, $export->sha256)) {
-                $problems[] = __('DATEV export :file: the file is missing or was changed.', ['file' => basename($export->path)]);
+                $problems[] = __('DATEV export :file: the file is missing, unreadable or was changed.', ['file' => basename($export->path)]);
             }
         }
 

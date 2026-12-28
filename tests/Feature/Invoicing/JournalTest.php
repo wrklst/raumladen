@@ -107,7 +107,7 @@ test('the check finds what was changed behind the back of the shop', function (C
     'journal entry removed' => [fn () => DB::table('journal_entries')->where('id', 1)->delete(), 'journal is broken at entry 2'],
     'amount changed' => [fn () => DB::table('invoices')->where('number', 'RE-00001')->update(['total_gross_cents' => 1]), 'RE-00001: differs'],
     'invoice removed' => [fn () => DB::table('invoices')->where('number', 'RE-00002')->delete(), 'RE-00002: missing'],
-    'PDF changed' => [fn () => Storage::disk('local')->put(Invoice::query()->where('number', 'RE-00001')->value('pdf_path'), 'x'), 'RE-00001: the PDF is missing or was changed'],
+    'PDF changed' => [fn () => Storage::disk('local')->put(Invoice::query()->where('number', 'RE-00001')->value('pdf_path'), 'x'), 'RE-00001: the PDF is missing, unreadable or was changed'],
     'DATEV file lost' => [fn () => Storage::disk('local')->delete('datev/a.csv'), 'a.csv: the file is missing'],
 ]);
 
@@ -167,6 +167,7 @@ test('a document without a hash gets it, locked or not, and one with a hash keep
     $invoice = lockedInvoice();
     $other = lockedInvoice();
     $hash = $invoice->pdf_sha256;
+    $otherHash = $other->pdf_sha256;
     DocumentLock::remove();
     DB::table('invoices')->where('id', $invoice->id)->update(['pdf_sha256' => null]);
     DocumentLock::install();
@@ -175,5 +176,5 @@ test('a document without a hash gets it, locked or not, and one with a hash keep
     $this->artisan('documents:lock')->assertSuccessful();
 
     expect($invoice->refresh()->pdf_sha256)->toBe($hash)
-        ->and($other->refresh()->pdf_sha256)->not->toBe(hash('sha256', 'changed'));
+        ->and($other->refresh()->pdf_sha256)->toBe($otherHash);
 });
