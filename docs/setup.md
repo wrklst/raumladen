@@ -96,7 +96,7 @@ deploy) so the cached configuration is rebuilt.
 | Email                       | SMTP server, sender, and a button that sends a test message.                                                                                                         |
 | Shipping                    | Price, free-shipping threshold and delivery time per zone, carrier.                                                                                                  |
 | Tax                         | Small business, One-Stop-Shop registration.                                                                                                                          |
-| DATEV export                | Consultant and client number, chart of accounts, revenue accounts.                                                                                                   |
+| DATEV export                | Consultant and client number, chart of accounts (SKR 03 or 04), revenue accounts. Your tax adviser names them.                                                       |
 | Appearance                  | The storefront's languages, a text about the shop above the catalogue (written in a small editor), logo, icon, a note on every invoice, the closing lines of emails. |
 | Channels and search engines | The shop's description, indexing on or off, `llms.txt`, visitor statistics, product feeds for Google and Meta, verification codes, profiles.                         |
 | Hosting                     | Who hosts the shop and sends its mail, for imprint and privacy policy.                                                                                               |

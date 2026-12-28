@@ -35,6 +35,7 @@ function checkoutPayload(string $country = 'DE', array $extra = []): array
 }
 
 test('a domestic order is placed, paid, invoiced and exported to DATEV', function () {
+    config(['shop.datev.consultant_number' => '12345', 'shop.datev.client_number' => '678']);
     $product = Product::factory()->create(['price_cents' => 2000, 'stock' => 5, 'title' => ['de' => 'Raum', 'en' => 'Space'], 'specs' => ['series' => 'Reihe 7']]);
 
     $this->withSession(['cart.items' => [$product->id => 1]])

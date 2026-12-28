@@ -19,7 +19,7 @@ class DatevExportController extends Controller
     public function index(): Response
     {
         return Inertia::render('admin/datev/index', [
-            'exports' => DatevExport::query()->with('user:id,name')->latest('id')->limit(50)->get()->map(fn (DatevExport $export) => [
+            'exports' => DatevExport::query()->with('user:id,name')->withCount('invoices')->latest('id')->limit(50)->get()->map(fn (DatevExport $export) => [
                 'id' => $export->id,
                 'from_date' => $export->from_date->toDateString(),
                 'to_date' => $export->to_date->toDateString(),
@@ -27,9 +27,12 @@ class DatevExportController extends Controller
                 'booking_count' => $export->booking_count,
                 'sha256' => $export->sha256,
                 'user' => $export->user?->name,
-                'created_at' => $export->created_at?->toDateTimeString(),
+                'created_at' => $export->created_at?->timezone('Europe/Berlin')->toDateTimeString(),
+                // A later export took its documents over: this file must not be imported any more.
+                'replaced' => $export->invoices_count === 0,
             ]),
             'unexported_count' => Invoice::query()->whereNull('datev_export_id')->count(),
+            'problems' => DatevExporter::problems(),
             'defaults' => [
                 'from' => now('Europe/Berlin')->subMonthNoOverflow()->startOfMonth()->toDateString(),
                 'to' => now('Europe/Berlin')->subMonthNoOverflow()->endOfMonth()->toDateString(),
@@ -42,10 +45,11 @@ class DatevExportController extends Controller
         $data = $request->validate([
             'from' => ['required', 'date'],
             'to' => ['required', 'date', 'after_or_equal:from'],
+            'include_exported' => ['boolean'],
         ]);
 
         try {
-            $export = $exporter->export(now()->parse($data['from']), now()->parse($data['to']), $request->user()->id);
+            $export = $exporter->export(now()->parse($data['from']), now()->parse($data['to']), $request->user()->id, $request->boolean('include_exported'));
         } catch (RuntimeException $e) {
             return back()->withErrors(['from' => $e->getMessage()]);
         }

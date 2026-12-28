@@ -265,7 +265,8 @@ export default function Settings({
                                         <div className="grid gap-4 md:grid-cols-2">
                                             {group.fields.map((field) => (
                                                 <SettingField
-                                                    key={field.name}
+                                                    // A saved value may differ from what was typed (chart of accounts): show it.
+                                                    key={`${field.name}:${group.values[field.name]}`}
                                                     field={field}
                                                     value={
                                                         group.values[field.name]

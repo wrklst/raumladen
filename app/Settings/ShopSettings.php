@@ -9,6 +9,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
@@ -123,15 +124,18 @@ class ShopSettings
             ],
             'datev' => [
                 'label' => __('DATEV export'),
-                'description' => __('Numbers and accounts written into the DATEV export. The defaults follow SKR 04; let your tax adviser confirm them.'),
+                'description' => __('Numbers and accounts written into the DATEV export. Switching the chart of accounts replaces the accounts that were still at its default; let your tax adviser confirm them.'),
                 'fields' => [
-                    $text('datev_consultant_number', 'shop.datev.consultant_number', __('Consultant number'), 10),
-                    $text('datev_client_number', 'shop.datev.client_number', __('Client number'), 10),
+                    ['name' => 'datev_consultant_number', 'path' => 'shop.datev.consultant_number', 'type' => 'text', 'label' => __('Consultant number'), 'rules' => ['nullable', 'regex:/^\d{4,7}$/'], 'help' => __('4 to 7 digits')],
+                    ['name' => 'datev_client_number', 'path' => 'shop.datev.client_number', 'type' => 'text', 'label' => __('Client number'), 'rules' => ['nullable', 'regex:/^\d{1,5}$/'], 'help' => __('1 to 5 digits')],
                     ['name' => 'datev_skr', 'path' => 'shop.datev.skr', 'type' => 'select', 'label' => __('Chart of accounts'), 'options' => ['03' => 'SKR 03', '04' => 'SKR 04'], 'rules' => ['required', Rule::in(['03', '04'])]],
-                    $account('datev_debtor_account', 'shop.datev.debtor_account', __('Debtor account (customers)')),
+                    ['name' => 'datev_account_length', 'path' => 'shop.datev.account_length', 'type' => 'number', 'label' => __('Digits of a ledger account'), 'rules' => ['required', 'integer', 'between:4,8']],
+                    [...$account('datev_debtor_account', 'shop.datev.debtor_account', __('Debtor account (customers)')), 'help' => __('One digit longer than a ledger account')],
                     $account('datev_account_19', 'shop.datev.accounts.domestic_19', __('Revenue account: Germany 19 %')),
                     $account('datev_account_7', 'shop.datev.accounts.domestic_7', __('Revenue account: Germany 7 %')),
                     $account('datev_account_0', 'shop.datev.accounts.domestic_0', __('Revenue account: Germany 0 %')),
+                    $account('datev_account_eu_19', 'shop.datev.accounts.eu_19', __('Revenue account: EU consumers with German VAT, 19 %')),
+                    $account('datev_account_eu_7', 'shop.datev.accounts.eu_7', __('Revenue account: EU consumers with German VAT, 7 %')),
                     $account('datev_account_ic', 'shop.datev.accounts.intra_community', __('Revenue account: EU businesses (tax free)')),
                     $account('datev_account_export', 'shop.datev.accounts.export', __('Revenue account: export (third countries)')),
                     $account('datev_account_oss', 'shop.datev.accounts.oss', __('Revenue account: EU consumers (One-Stop-Shop)')),
@@ -224,6 +228,10 @@ class ShopSettings
      */
     public static function save(string $group, array $input): void
     {
+        if ($group === 'datev') {
+            $input = self::followChart($input);
+        }
+
         foreach (self::groups()[$group]['fields'] as $field) {
             $value = $input[$field['name']] ?? null;
 
@@ -255,6 +263,29 @@ class ShopSettings
 
         Cache::forget(self::CACHE_KEY);
         self::apply();
+    }
+
+    /**
+     * Another chart of accounts means other numbers: accounts still at the old
+     * chart's default move to the new one, accounts entered by hand stay.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private static function followChart(array $input): array
+    {
+        $old = config('shop.datev.charts.'.config('shop.datev.skr'));
+        $new = config('shop.datev.charts.'.$input['datev_skr']);
+
+        foreach (self::groups()['datev']['fields'] as $field) {
+            $key = Str::after($field['path'], 'shop.datev.accounts.');
+
+            if (isset($old[$key]) && ($input[$field['name']] ?? null) === $old[$key]) {
+                $input[$field['name']] = $new[$key];
+            }
+        }
+
+        return $input;
     }
 
     /**

@@ -1,6 +1,7 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
 import DatevExportController from '@/actions/App/Http/Controllers/Admin/DatevExportController';
 import { Field } from '@/components/shop/field';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useTrans } from '@/hooks/use-translation';
@@ -17,14 +18,17 @@ type Props = {
         sha256: string;
         user: string | null;
         created_at: string | null;
+        replaced: boolean;
     }[];
     unexported_count: number;
+    problems: string[];
     defaults: { from: string; to: string };
 };
 
 export default function DatevIndex({
     exports,
     unexported_count,
+    problems,
     defaults,
 }: Props) {
     const { t } = useTrans();
@@ -44,10 +48,24 @@ export default function DatevIndex({
                     <CardContent className="space-y-4">
                         <p className="text-sm text-muted-foreground">
                             {t(
-                                ':count documents not exported yet. Each invoice and credit note is exported exactly once (EXTF Buchungsstapel).',
+                                ':count documents not exported yet. Each invoice and credit note is exported once (EXTF Buchungsstapel).',
                                 { count: unexported_count },
                             )}
                         </p>
+                        {problems.length > 0 && (
+                            <div className="text-sm text-destructive">
+                                <p>
+                                    {t(
+                                        'Nothing can be exported until this is corrected in the shop settings:',
+                                    )}
+                                </p>
+                                <ul className="list-disc pl-5">
+                                    {problems.map((problem) => (
+                                        <li key={problem}>{problem}</li>
+                                    ))}
+                                </ul>
+                            </div>
+                        )}
                         <Form
                             {...DatevExportController.store.form()}
                             className="flex flex-wrap items-start gap-4"
@@ -71,11 +89,35 @@ export default function DatevIndex({
                                         error={errors.to}
                                     />
                                     <Button
-                                        disabled={processing}
+                                        disabled={
+                                            processing || problems.length > 0
+                                        }
                                         className="mt-5"
                                     >
                                         {t('Export')}
                                     </Button>
+                                    <div className="w-full space-y-1 text-sm">
+                                        <label className="flex items-center gap-2">
+                                            <input
+                                                type="checkbox"
+                                                name="include_exported"
+                                                value="1"
+                                                aria-describedby="include-exported-help"
+                                                className="size-4"
+                                            />
+                                            {t(
+                                                'Export documents again that are already in an export',
+                                            )}
+                                        </label>
+                                        <p
+                                            id="include-exported-help"
+                                            className="text-xs text-muted-foreground"
+                                        >
+                                            {t(
+                                                'Only when the earlier file was not imported into DATEV: otherwise the bookings are there twice.',
+                                            )}
+                                        </p>
+                                    </div>
                                 </>
                             )}
                         </Form>
@@ -118,6 +160,14 @@ export default function DatevIndex({
                                         <tr key={row.id} className="border-t">
                                             <td className="px-3 py-2">
                                                 {row.from_date} – {row.to_date}
+                                                {row.replaced && (
+                                                    <Badge
+                                                        variant="outline"
+                                                        className="ml-2"
+                                                    >
+                                                        {t('replaced')}
+                                                    </Badge>
+                                                )}
                                             </td>
                                             <td className="px-3 py-2 text-right">
                                                 {row.invoice_count}

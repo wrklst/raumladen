@@ -140,7 +140,9 @@ net price is derived from that and the rate of the destination applied.
   up exactly to the invoice.
 - **DATEV export**: bookings as a DATEV-format file for a date range, with
   accounts per tax treatment, consultant and client number from the
-  settings. Each invoice is exported once.
+  settings. An export starts only when these are complete. Each document is
+  exported once; if a file was wrong or lost before it was imported, the
+  period can be exported again and the earlier export is marked as replaced.
 
 ## Legal
 

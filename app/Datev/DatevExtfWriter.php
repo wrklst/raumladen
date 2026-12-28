@@ -10,6 +10,12 @@ use Carbon\CarbonInterface;
  */
 class DatevExtfWriter
 {
+    /** Header field "Exportiert von": word characters only. */
+    private const string EXPORTED_BY = 'raumladen';
+
+    /** Header field "Bezeichnung": letters, digits, spaces and . / _ only, 30 at most. The period has fields of its own. */
+    private const string LABEL = 'Raumladen Rechnungsausgang';
+
     /** @var list<string> */
     public const array COLUMNS = [
         'Umsatz (ohne Soll/Haben-Kz)', 'Soll/Haben-Kennzeichen', 'WKZ Umsatz', 'Kurs', 'Basis-Umsatz', 'WKZ Basis-Umsatz',
@@ -51,14 +57,17 @@ class DatevExtfWriter
     ];
 
     /** @var list<string> */
-    private const array AMOUNT_COLUMNS = ['Umsatz (ohne Soll/Haben-Kz)', 'Basis-Umsatz', 'Skonto', 'EU-Steuersatz (Bestimmung)', 'EU-Steuersatz (Ursprung)', 'Steuersatz'];
+    private const array AMOUNT_COLUMNS = ['Umsatz (ohne Soll/Haben-Kz)', 'Basis-Umsatz', 'Skonto'];
+
+    /** @var list<string> Two digits before and after the comma. */
+    private const array RATE_COLUMNS = ['EU-Steuersatz (Bestimmung)', 'EU-Steuersatz (Ursprung)', 'Steuersatz'];
 
     /**
      * @param  list<array<string, mixed>>  $bookings  column name => value
      */
-    public function write(array $bookings, CarbonInterface $from, CarbonInterface $to, string $label, ?CarbonInterface $createdAt = null): string
+    public function write(array $bookings, CarbonInterface $from, CarbonInterface $to, ?CarbonInterface $createdAt = null): string
     {
-        $createdAt ??= now();
+        $createdAt ??= now('Europe/Berlin');
         $datev = config('shop.datev');
         $fiscalYearStart = $from->copy()->setMonth((int) $datev['fiscal_year_start_month'])->startOfMonth();
 
@@ -69,11 +78,11 @@ class DatevExtfWriter
         $header = [
             '"EXTF"', 700, 21, '"Buchungsstapel"', 13,
             $createdAt->format('YmdHis').substr($createdAt->format('v'), 0, 3),
-            '', '"RE"', $this->quote(config('app.name')), '',
+            '', '"RE"', $this->quote(self::EXPORTED_BY), '',
             (string) $datev['consultant_number'], (string) $datev['client_number'],
             $fiscalYearStart->format('Ymd'), (int) $datev['account_length'],
             $from->format('Ymd'), $to->format('Ymd'),
-            $this->quote($label), '', 1, '', $datev['festschreibung'] ? 1 : 0, '"EUR"',
+            $this->quote(self::LABEL), '', 1, '', $datev['festschreibung'] ? 1 : 0, '"EUR"',
             '', '', '', '', $this->quote((string) $datev['skr']), '', '', '', '',
         ];
 
@@ -98,11 +107,18 @@ class DatevExtfWriter
             return number_format((float) $value, 2, ',', '');
         }
 
+        if (in_array($column, self::RATE_COLUMNS, true)) {
+            return str_replace('.', ',', sprintf('%05.2F', $value));
+        }
+
         return $isText ? $this->quote((string) $value) : (string) $value;
     }
 
+    /**
+     * A line break inside a text field would end the row, so control characters become a space.
+     */
     private function quote(string $value): string
     {
-        return '"'.str_replace('"', '""', $value).'"';
+        return '"'.str_replace('"', '""', trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $value))).'"';
     }
 }
