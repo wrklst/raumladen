@@ -19,6 +19,9 @@ class Journal
 
     public const string SETTING_CHANGED = 'setting_changed';
 
+    /** The first check without findings after a failed one. */
+    public const string CHECK_PASSED = 'check_passed';
+
     public const string CHECK_FAILED = 'check_failed';
 
     /**

@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
+use Mollie\Api\Exceptions\ApiException;
 use Mollie\Api\Fake\MockResponse;
 use Mollie\Api\Http\Requests\CreatePaymentRefundRequest;
 use Mollie\Api\Http\Requests\CreatePaymentRequest;
@@ -247,6 +248,28 @@ test('money for an abandoned order is sent back with a cancellation receipt and 
         ->and($order->payments()->sole()->refunded_cents)->toBe(1070)
         ->and(Invoice::query()->bookable()->count())->toBe(0)
         ->and(app(InvoiceIssuer::class)->issueCancellation($order, $order->payments()->sole())->is($receipt))->toBeTrue();
+});
+
+test('a refund that fails for an abandoned order leaves no receipt until the money is back', function () {
+    Exceptions::fake();
+    $order = openMollieOrder();
+    $order->update(['status' => OrderStatus::Cancelled, 'placed_at' => null]);
+    [$gateway] = mollieWith([
+        GetPaymentRequest::class => molliePayment('paid', ['paidAt' => '2026-06-15T12:05:00+00:00']),
+        CreatePaymentRefundRequest::class => MockResponse::unprocessableEntity('Not enough balance'),
+    ]);
+
+    expect(fn () => $gateway->sync($order->payments()->sole()))->toThrow(ApiException::class)
+        ->and($order->invoices()->count())->toBe(0)
+        ->and($order->payments()->sole()->refunded_cents)->toBe(0);
+
+    // Then somebody sends it back at Mollie by hand.
+    [$gateway] = mollieWith([GetPaymentRequest::class => molliePayment('paid', ['amountRefunded' => ['value' => '10.70', 'currency' => 'EUR']])]);
+    $gateway->sync($order->payments()->sole());
+    $gateway->sync($order->payments()->sole());
+
+    expect($order->invoices()->sole()->type)->toBe(InvoiceType::Cancellation)
+        ->and($order->payments()->sole()->status)->toBe(PaymentStatus::Refunded);
 });
 
 test('the gateway is available only with an API key', function () {

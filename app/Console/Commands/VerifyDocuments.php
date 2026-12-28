@@ -33,6 +33,10 @@ class VerifyDocuments extends Command
         ];
 
         if ($problems === []) {
+            if ($this->lastCheck()?->event === Journal::CHECK_FAILED) {
+                $journal->record(Journal::CHECK_PASSED, []);
+            }
+
             $this->components->info('Documents, DATEV files and journal are unchanged.');
 
             return self::SUCCESS;
@@ -109,9 +113,14 @@ class VerifyDocuments extends Command
         return $problems;
     }
 
+    private function lastCheck(): ?JournalEntry
+    {
+        return JournalEntry::query()->whereIn('event', [Journal::CHECK_FAILED, Journal::CHECK_PASSED])->latest('id')->first();
+    }
+
     private function isUnchanged(string $disk, ?string $path, ?string $sha256): bool
     {
-        $content = $path === null ? null : Storage::disk($disk)->get($path);
+        $content = $path === null ? null : rescue(fn () => Storage::disk($disk)->get($path));
 
         return $content !== null && $sha256 !== null && hash_equals($sha256, hash('sha256', $content));
     }
@@ -123,9 +132,10 @@ class VerifyDocuments extends Command
      */
     private function tell(Journal $journal, array $problems): void
     {
-        $last = JournalEntry::query()->where('event', Journal::CHECK_FAILED)->latest('id')->first();
+        $last = $this->lastCheck();
 
-        if ($last?->data()['problems'] !== $problems) {
+        // One that comes back after a clean check is a new one.
+        if ($last?->event !== Journal::CHECK_FAILED || $last->data()['problems'] !== $problems) {
             $journal->record(Journal::CHECK_FAILED, ['problems' => $problems]);
         }
 

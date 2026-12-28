@@ -122,3 +122,58 @@ test('a database without the triggers is named until documents:lock creates them
     expect(DocumentLock::installed())->toBeTrue();
     $this->artisan('documents:verify')->assertSuccessful();
 });
+
+test('a finding that comes back after a clean check is recorded again', function () {
+    $invoice = lockedInvoice();
+    $pdf = Storage::disk('local')->get($invoice->pdf_path);
+
+    foreach ([null, null, $pdf, $pdf, null] as $content) {
+        $content === null ? Storage::disk('local')->delete($invoice->pdf_path) : Storage::disk('local')->put($invoice->pdf_path, $content);
+        $this->artisan('documents:verify')->run();
+    }
+
+    expect(JournalEntry::query()->where('event', 'like', 'check%')->orderBy('id')->pluck('event')->all())
+        ->toBe([Journal::CHECK_FAILED, Journal::CHECK_PASSED, Journal::CHECK_FAILED]);
+});
+
+test('a disk that throws on a missing file does not end the check', function () {
+    $invoice = lockedInvoice();
+    $second = lockedInvoice();
+    config(['filesystems.disks.throwing' => ['driver' => 'local', 'root' => storage_path('framework/testing/throwing'), 'throw' => true], 'shop.invoice.disk' => 'throwing']);
+
+    $this->artisan('documents:verify')
+        ->expectsOutputToContain("{$invoice->number}: the PDF is missing")
+        ->expectsOutputToContain("{$second->number}: the PDF is missing")
+        ->assertFailed();
+});
+
+test('rolling the migration back keeps journal and hashes, and it can run again', function () {
+    $invoice = lockedInvoice();
+    $migration = require database_path('migrations/2026_12_28_160000_create_journal_and_lock_documents.php');
+
+    $migration->down();
+
+    expect(DocumentLock::installed())->toBeFalse()
+        ->and(JournalEntry::query()->count())->toBe(1)
+        ->and($invoice->refresh()->pdf_sha256)->not->toBeNull();
+
+    $migration->up();
+    $migration->up();
+
+    expect(DocumentLock::installed())->toBeTrue()->and(JournalEntry::query()->count())->toBe(1);
+});
+
+test('a document without a hash gets it, locked or not, and one with a hash keeps it', function () {
+    $invoice = lockedInvoice();
+    $other = lockedInvoice();
+    $hash = $invoice->pdf_sha256;
+    DocumentLock::remove();
+    DB::table('invoices')->where('id', $invoice->id)->update(['pdf_sha256' => null]);
+    DocumentLock::install();
+    Storage::disk('local')->put($other->pdf_path, 'changed');
+
+    $this->artisan('documents:lock')->assertSuccessful();
+
+    expect($invoice->refresh()->pdf_sha256)->toBe($hash)
+        ->and($other->refresh()->pdf_sha256)->not->toBe(hash('sha256', 'changed'));
+});
