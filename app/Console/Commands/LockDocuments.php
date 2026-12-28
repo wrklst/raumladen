@@ -14,6 +14,7 @@ class LockDocuments extends Command
     public function handle(): int
     {
         DocumentLock::install();
+        DocumentLock::hashFiles();
         $this->components->info('Issued documents, DATEV exports and the journal are locked in the database.');
 
         return self::SUCCESS;

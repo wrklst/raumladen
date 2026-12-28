@@ -153,6 +153,9 @@ from being changed or deleted. MySQL refuses that to an ordinary user while
 binary logging is on, unless `log_bin_trust_function_creators` is set to `1`.
 The shop installs without them, but **Before going live** names the gap: set
 the variable (or use a privileged user) and run `php artisan documents:lock`.
+The same command adds the missing checksum of a document that was issued while
+an update was running. Rolling the migration back removes the triggers only;
+journal and checksums are records and stay.
 
 ### Deploy script
 

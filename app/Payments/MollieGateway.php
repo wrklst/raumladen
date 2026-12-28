@@ -225,14 +225,21 @@ class MollieGateway implements PaymentGateway
             $order = $payment->order;
             $this->markOrderPaid->handle($order, $this->key());
 
-            // Money for an attempt that was given up (its draft is cancelled) goes straight back.
-            if (! $order->refresh()->isPlaced() && $payment->refunded_cents === 0) {
-                report(new RuntimeException("Payment {$payment->gateway_id} arrived for abandoned order {$order->number}; refunding."));
-                $this->issuer->issueCancellation($order, $payment);
-                $this->refund($payment, $payment->amount_cents);
-            }
-
             $this->creditOutsideRefund($order, $payment, (int) round((float) ($remote->amountRefunded->value ?? 0) * 100));
+
+            // Money for an attempt that was given up (its draft is cancelled) goes straight back.
+            if (! $order->refresh()->isPlaced()) {
+                if ($payment->refunded_cents < $payment->amount_cents) {
+                    report(new RuntimeException("Payment {$payment->gateway_id} arrived for abandoned order {$order->number}; refunding."));
+                    $this->refund($payment, $payment->amount_cents - $payment->refunded_cents);
+                }
+
+                // The receipt says the money went back, so only once it did. Issued once; a later
+                // notification makes up for it should it fail here.
+                if ($payment->status === PaymentStatus::Refunded) {
+                    $this->issuer->issueCancellation($order, $payment);
+                }
+            }
         }
 
         return $payment;

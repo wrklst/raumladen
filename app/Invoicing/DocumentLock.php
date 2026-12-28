@@ -3,6 +3,7 @@
 namespace App\Invoicing;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Database triggers that refuse to change or delete issued documents, DATEV
@@ -72,6 +73,21 @@ class DocumentLock
         return DB::getDriverName() === 'sqlite'
             ? "NEW.{$column} IS NOT OLD.{$column}"
             : "NOT (CAST(NEW.{$column} AS CHAR) COLLATE utf8mb4_bin <=> CAST(OLD.{$column} AS CHAR) COLLATE utf8mb4_bin)";
+    }
+
+    /**
+     * Documents without a hash (issued before there was one, or by the previous
+     * version while an update was running) get the one of their file as it is now.
+     */
+    public static function hashFiles(): void
+    {
+        foreach (DB::table('invoices')->select(['id', 'pdf_path'])->whereNotNull('pdf_path')->whereNull('pdf_sha256')->lazyById() as $invoice) {
+            $pdf = rescue(fn () => Storage::disk(config('shop.invoice.disk'))->get($invoice->pdf_path));
+
+            if ($pdf !== null) {
+                DB::table('invoices')->where('id', $invoice->id)->whereNull('pdf_sha256')->update(['pdf_sha256' => hash('sha256', $pdf)]);
+            }
+        }
     }
 
     public static function remove(): void
