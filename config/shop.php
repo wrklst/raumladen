@@ -314,6 +314,7 @@ return [
         'order' => ['prefix' => 'B-', 'digits' => 5],
         'invoice' => ['prefix' => 'RE-', 'digits' => 5],
         'credit_note' => ['prefix' => 'GS-', 'digits' => 5],
+        'cancellation' => ['prefix' => 'ST-', 'digits' => 5],
     ],
 
     'invoice' => [

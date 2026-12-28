@@ -137,7 +137,12 @@ net price is derived from that and the rate of the destination applied.
   by hand.
 - **Partial refunds**: single items, quantities or the shipping cost, each
   with its own credit note. The amounts of several partial credit notes add
-  up exactly to the invoice.
+  up exactly to the invoice. A credit note can also be issued over an amount
+  alone, for a price reduction; it is spread over the VAT rates of the invoice.
+- A refund made **at Mollie itself** gets its credit note as soon as Mollie
+  reports it. Money that arrives for an abandoned order goes back at once and
+  is documented by a **cancellation receipt** (ST-), without VAT and without a
+  DATEV booking.
 - **Unchangeable**: issued documents, DATEV exports and the journal cannot be
   changed or deleted, neither in the backend nor by a database query (triggers
   refuse it). The journal records every document, every export and every change

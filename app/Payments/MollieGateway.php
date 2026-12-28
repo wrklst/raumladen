@@ -3,12 +3,14 @@
 namespace App\Payments;
 
 use App\Enums\PaymentStatus;
+use App\Invoicing\InvoiceIssuer;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Orders\MarkOrderPaid;
 use BackedEnum;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Mollie\Api\MollieApiClient;
 use Mollie\Api\Resources\Payment as MolliePayment;
 use RuntimeException;
@@ -27,7 +29,7 @@ class MollieGateway implements PaymentGateway
 
     private ?MollieApiClient $client = null;
 
-    public function __construct(private MarkOrderPaid $markOrderPaid) {}
+    public function __construct(private MarkOrderPaid $markOrderPaid, private InvoiceIssuer $issuer) {}
 
     public function key(): string
     {
@@ -177,17 +179,24 @@ class MollieGateway implements PaymentGateway
 
     public function refund(Payment $payment, int $amountCents): void
     {
-        $this->client()->paymentRefunds->createForId($payment->gateway_id, [
-            'amount' => ['currency' => $payment->currency, 'value' => number_format($amountCents / 100, 2, '.', '')],
-        ]);
+        // Counted before Mollie is asked: its notification may be faster than the answer,
+        // and must not take this refund for one made outside the shop.
+        $payment->increment('refunded_cents', $amountCents);
 
-        $refunded = $payment->refunded_cents + $amountCents;
+        try {
+            $this->client()->paymentRefunds->createForId($payment->gateway_id, [
+                'amount' => ['currency' => $payment->currency, 'value' => number_format($amountCents / 100, 2, '.', '')],
+            ]);
+        } catch (Throwable $e) {
+            $payment->decrement('refunded_cents', $amountCents);
+
+            throw $e;
+        }
 
         // A partial refund leaves the payment Paid so later refunds can still find it.
-        $payment->update([
-            'refunded_cents' => $refunded,
-            'status' => $refunded >= $payment->amount_cents ? PaymentStatus::Refunded : $payment->status,
-        ]);
+        if ($payment->refunded_cents >= $payment->amount_cents) {
+            $payment->update(['status' => PaymentStatus::Refunded]);
+        }
     }
 
     private function apply(Payment $payment, MolliePayment $remote): Payment
@@ -205,7 +214,8 @@ class MollieGateway implements PaymentGateway
         };
 
         $payment->update([
-            'status' => $status,
+            // Mollie keeps calling a refunded payment paid.
+            'status' => $status === PaymentStatus::Paid && $payment->status === PaymentStatus::Refunded ? PaymentStatus::Refunded : $status,
             'method' => $remote->method,
             'paid_at' => $remote->paidAt ? now()->parse($remote->paidAt) : $payment->paid_at,
             'payload' => ['status' => $remoteStatus, 'amount' => $remote->amount, 'method' => $remote->method],
@@ -218,11 +228,48 @@ class MollieGateway implements PaymentGateway
             // Money for an attempt that was given up (its draft is cancelled) goes straight back.
             if (! $order->refresh()->isPlaced() && $payment->refunded_cents === 0) {
                 report(new RuntimeException("Payment {$payment->gateway_id} arrived for abandoned order {$order->number}; refunding."));
+                $this->issuer->issueCancellation($order, $payment);
                 $this->refund($payment, $payment->amount_cents);
             }
+
+            $this->creditOutsideRefund($order, $payment, (int) round((float) ($remote->amountRefunded->value ?? 0) * 100));
         }
 
         return $payment;
+    }
+
+    /**
+     * A refund made at Mollie itself, past the shop: the money is gone, so the
+     * books need a credit note. Refunds a credit note already covers (made at
+     * Mollie by hand after the shop's own attempt failed) get no second one.
+     */
+    private function creditOutsideRefund(Order $order, Payment $payment, int $remoteRefunded): void
+    {
+        DB::transaction(function () use ($order, $payment, $remoteRefunded): void {
+            Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $payment->refresh();
+
+            if ($remoteRefunded <= $payment->refunded_cents) {
+                return;
+            }
+
+            $payment->update([
+                'refunded_cents' => $remoteRefunded,
+                'status' => $remoteRefunded >= $payment->amount_cents ? PaymentStatus::Refunded : $payment->status,
+            ]);
+
+            $order->load('items', 'invoices', 'payments');
+            $uncovered = min($order->payments->sum('refunded_cents') - $order->creditedCents(), $order->creditableCents());
+
+            if ($uncovered < 1) {
+                return;
+            }
+
+            $creditNote = $this->issuer->issueAmountCredit($order, $uncovered);
+            $order->closeWhenFullyCredited();
+
+            report(new RuntimeException("Payment {$payment->gateway_id} of order {$order->number} was refunded at Mollie; credit note {$creditNote->number} issued."));
+        });
     }
 
     private function apiKey(): string

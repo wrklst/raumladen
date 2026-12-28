@@ -108,10 +108,11 @@ the shop's stylesheet scans those.
 
 ### Invoice
 
-| Theme file                                 | Replaces                                         |
-| ------------------------------------------ | ------------------------------------------------ |
-| `resources/views/invoices/style.blade.php` | The invoice's colours and type only. Start here. |
-| `resources/views/invoices/pdf.blade.php`   | The whole invoice.                               |
+| Theme file                                        | Replaces                                         |
+| ------------------------------------------------- | ------------------------------------------------ |
+| `resources/views/invoices/style.blade.php`        | The invoice's colours and type only. Start here. |
+| `resources/views/invoices/pdf.blade.php`          | The whole invoice.                               |
+| `resources/views/invoices/cancellation.blade.php` | The receipt for a payment that was sent back.    |
 
 The PDF is rendered by dompdf: CSS 2.1, no flexbox or grid, fonts as TrueType
 files only. The built-in template uses DejaVu Sans, which covers umlauts and

@@ -30,6 +30,7 @@ export function useLabels() {
         invoiceType: pick({
             invoice: t('Invoice'),
             credit_note: t('Credit note'),
+            cancellation: t('Cancellation receipt'),
         }),
         taxTreatment: pick({
             domestic: t('Domestic'),

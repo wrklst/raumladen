@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Enums\InvoiceType;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -77,6 +79,17 @@ class Invoice extends Model
     public function datevExport(): BelongsTo
     {
         return $this->belongsTo(DatevExport::class);
+    }
+
+    /**
+     * Documents with revenue to book: a cancellation receipt has none.
+     *
+     * @param  Builder<Invoice>  $query
+     */
+    #[Scope]
+    protected function bookable(Builder $query): void
+    {
+        $query->whereIn('type', [InvoiceType::Invoice, InvoiceType::CreditNote]);
     }
 
     public function isCreditNote(): bool

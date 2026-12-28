@@ -66,6 +66,7 @@ class OrderResource extends JsonResource
                 'line_tax_cents' => $item->line_tax_cents,
                 'line_gross_cents' => $item->line_gross_cents,
             ])),
+            'creditable_cents' => $this->whenLoaded('invoices', fn () => $this->creditableCents()),
             'shipping_refunded' => $this->whenLoaded('invoices', fn () => $this->shippingCredited()),
             'invoices' => $this->whenLoaded('invoices', fn () => $this->invoices->map(fn (Invoice $invoice) => [
                 'id' => $invoice->id,

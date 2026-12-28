@@ -14,7 +14,7 @@ import type { Paginated } from '@/types';
 type InvoiceRow = {
     id: number;
     number: string;
-    type: 'invoice' | 'credit_note';
+    type: 'invoice' | 'credit_note' | 'cancellation';
     issued_at: string;
     buyer: string;
     country: string;
@@ -95,7 +95,7 @@ export default function InvoicesIndex({
                                 <tr key={invoice.id} className="border-t">
                                     <td className="px-3 py-2 font-medium">
                                         {invoice.number}
-                                        {invoice.type === 'credit_note' && (
+                                        {invoice.type !== 'invoice' && (
                                             <Badge
                                                 variant="outline"
                                                 className="ml-2"

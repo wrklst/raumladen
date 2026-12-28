@@ -2,6 +2,7 @@
 
 namespace App\Invoicing;
 
+use App\Enums\InvoiceType;
 use App\Models\Invoice;
 use Dompdf\Dompdf;
 use Dompdf\Options;
@@ -14,7 +15,8 @@ class InvoicePdf
         app()->setLocale($invoice->snapshot['locale'] ?? $previous);
 
         try {
-            $html = view('invoices.pdf', ['invoice' => $invoice, 's' => $invoice->snapshot])->render();
+            $view = $invoice->type === InvoiceType::Cancellation ? 'invoices.cancellation' : 'invoices.pdf';
+            $html = view($view, ['invoice' => $invoice, 's' => $invoice->snapshot])->render();
         } finally {
             app()->setLocale($previous);
         }
