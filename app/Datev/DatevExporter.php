@@ -50,7 +50,10 @@ class DatevExporter
             $csv = $this->writer->write($bookings, $from, $to, 'Shop '.$from->format('d.m.Y').' - '.$to->format('d.m.Y'));
             $path = sprintf('datev/EXTF_Buchungsstapel_%s_%s_%d.csv', $from->format('Ymd'), $to->format('Ymd'), $export->id);
 
-            Storage::disk('local')->put($path, $csv);
+            // Without the file the documents must not count as exported.
+            if (! Storage::disk('local')->put($path, $csv)) {
+                throw new RuntimeException(__('The DATEV file could not be stored. Nothing was exported.'));
+            }
 
             $export->update(['path' => $path, 'sha256' => hash('sha256', $csv)]);
 

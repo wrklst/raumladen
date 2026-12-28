@@ -31,8 +31,8 @@ class DatevExportController extends Controller
             ]),
             'unexported_count' => Invoice::query()->whereNull('datev_export_id')->count(),
             'defaults' => [
-                'from' => now()->subMonthNoOverflow()->startOfMonth()->toDateString(),
-                'to' => now()->subMonthNoOverflow()->endOfMonth()->toDateString(),
+                'from' => now('Europe/Berlin')->subMonthNoOverflow()->startOfMonth()->toDateString(),
+                'to' => now('Europe/Berlin')->subMonthNoOverflow()->endOfMonth()->toDateString(),
             ],
         ]);
     }
