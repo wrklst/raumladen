@@ -348,6 +348,8 @@ return [
     |
     | EXTF Buchungsstapel export. Account defaults follow SKR04 and use
     | automatic accounts (no BU key). Let the tax advisor confirm them.
+    | `charts` holds the usual accounts of both charts: switching the chart in
+    | the backend replaces the accounts that were still at the old default.
     |
     */
 
@@ -363,11 +365,39 @@ return [
             'domestic_19' => '4400',
             'domestic_7' => '4300',
             'domestic_0' => '4200',
+            'eu_19' => '4315',
+            'eu_7' => '4310',
             'intra_community' => '4125',
             'export' => '4120',
             'oss' => '4320',
             'reverse_charge' => '4336',
-            'small_business' => '4185',
+            'small_business' => '4184',
+        ],
+        'charts' => [
+            '03' => [
+                'domestic_19' => '8400',
+                'domestic_7' => '8300',
+                'domestic_0' => '8200',
+                'eu_19' => '8315',
+                'eu_7' => '8310',
+                'intra_community' => '8125',
+                'export' => '8120',
+                'oss' => '8320',
+                'reverse_charge' => '8336',
+                'small_business' => '8192',
+            ],
+            '04' => [
+                'domestic_19' => '4400',
+                'domestic_7' => '4300',
+                'domestic_0' => '4200',
+                'eu_19' => '4315',
+                'eu_7' => '4310',
+                'intra_community' => '4125',
+                'export' => '4120',
+                'oss' => '4320',
+                'reverse_charge' => '4336',
+                'small_business' => '4184',
+            ],
         ],
     ],
 

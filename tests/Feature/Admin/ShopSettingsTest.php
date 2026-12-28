@@ -150,8 +150,8 @@ test('only administrators change settings, and unknown groups do not exist', fun
 
 test('the DATEV numbers and accounts are edited in the backend and used by the export', function () {
     $accounts = [
-        'datev_consultant_number' => '12345', 'datev_client_number' => '678', 'datev_skr' => '03', 'datev_debtor_account' => '10000',
-        'datev_account_19' => '8400', 'datev_account_7' => '8300', 'datev_account_0' => '8200', 'datev_account_ic' => '8125',
+        'datev_consultant_number' => '12345', 'datev_client_number' => '678', 'datev_skr' => '03', 'datev_account_length' => '4', 'datev_debtor_account' => '10000',
+        'datev_account_19' => '8400', 'datev_account_7' => '8300', 'datev_account_0' => '8200', 'datev_account_eu_19' => '8315', 'datev_account_eu_7' => '8310', 'datev_account_ic' => '8125',
         'datev_account_export' => '8120', 'datev_account_oss' => '8320', 'datev_account_rc' => '8336', 'datev_account_small' => '8195',
     ];
 
@@ -168,6 +168,16 @@ test('the DATEV numbers and accounts are edited in the backend and used by the e
     // The DATEV page itself no longer dumps the configuration.
     $this->actingAs($this->admin)->get(route('admin.datev.index'))
         ->assertInertia(fn (Assert $page) => $page->missing('settings'));
+});
+
+test('switching the chart of accounts moves the accounts that were at its default', function () {
+    $input = collect(ShopSettings::values('datev'))->map(fn (mixed $value) => (string) $value)->all();
+
+    $this->actingAs($this->admin)
+        ->put(route('admin.settings.update', 'datev'), [...$input, 'datev_skr' => '03', 'datev_account_oss' => '4999'])
+        ->assertSessionHasNoErrors();
+
+    expect(config('shop.datev.accounts'))->toBe([...config('shop.datev.charts.03'), 'oss' => '4999']);
 });
 
 test('feeds for Google and Meta are switched on and off in the backend', function () {

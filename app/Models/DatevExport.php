@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  * @property string $path
  * @property string $sha256
  * @property int|null $user_id
+ * @property int|null $invoices_count
  */
 #[Fillable(['from_date', 'to_date', 'invoice_count', 'booking_count', 'path', 'sha256', 'user_id'])]
 class DatevExport extends Model
