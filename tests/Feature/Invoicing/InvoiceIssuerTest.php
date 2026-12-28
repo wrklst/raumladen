@@ -79,7 +79,7 @@ test('the invoice snapshot captures seller, buyer, lines, tax groups and totals'
         ->and($s['coupon'])->toBe(['code' => 'TEN', 'discount_cents' => 100])
         ->and($s['tax_groups'])->toEqual($order->tax_summary)
         ->and($s['totals'])->toBe(['net' => 1364, 'tax' => 96, 'gross' => 1460])
-        ->and($s['payment'])->toBe(['gateway' => 'mollie', 'paid_at' => $order->paid_at->toDateTimeString()]);
+        ->and($s['payment'])->toBe(['gateway' => 'mollie', 'paid_at' => $order->paid_at->timezone('Europe/Berlin')->toDateTimeString()]);
 });
 
 test('the buyer VAT ID is printed only when it was confirmed', function () {
@@ -131,6 +131,33 @@ test('a failed issue releases the claimed number again', function () {
     expect(Invoice::query()->count())->toBe(0);
 
     config(['shop.invoice.disk' => 'local']);
+
+    expect(app(InvoiceIssuer::class)->issueInvoice($order)->number)->toBe('RE-00001');
+});
+
+test('the dates on a document are German calendar days', function () {
+    // 2027 has begun in Germany while the server's clock (UTC) still shows 2026.
+    $this->travelTo('2026-12-31 23:30:00');
+    $order = invoiceableOrder(['paid_at' => now()]);
+
+    $invoice = app(InvoiceIssuer::class)->issueInvoice($order);
+
+    expect($invoice->issued_at->toDateString())->toBe('2027-01-01')
+        ->and($invoice->snapshot['service_date'])->toBe('2027-01-01')
+        ->and($invoice->snapshot['due_date'])->toBe('2027-01-15')
+        ->and($invoice->snapshot['payment']['paid_at'])->toBe('2027-01-01 00:30:00')
+        ->and($invoice->pdf_path)->toBe('invoices/2027/RE-00001.pdf');
+});
+
+test('a PDF that cannot be stored takes the document and its number back', function () {
+    $order = invoiceableOrder();
+    // A directory where the file should be: put() returns false.
+    Storage::disk('local')->makeDirectory('invoices/2026/RE-00001.pdf');
+
+    expect(fn () => app(InvoiceIssuer::class)->issueInvoice($order))->toThrow(RuntimeException::class, 'could not be stored')
+        ->and(Invoice::query()->count())->toBe(0);
+
+    Storage::disk('local')->deleteDirectory('invoices');
 
     expect(app(InvoiceIssuer::class)->issueInvoice($order)->number)->toBe('RE-00001');
 });

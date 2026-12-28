@@ -11,6 +11,7 @@ use App\Support\Countries;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use LogicException;
+use RuntimeException;
 
 /**
  * Issues invoices and credit notes as immutable snapshots. The number is
@@ -157,8 +158,14 @@ class InvoiceIssuer
             'snapshot' => $snapshot,
         ]);
 
-        $path = sprintf('invoices/%s/%s.pdf', now()->format('Y'), $number);
-        Storage::disk(config('shop.invoice.disk'))->put($path, $this->pdf->render($invoice));
+        $path = sprintf('invoices/%s/%s.pdf', substr($snapshot['issued_at'], 0, 4), $number);
+
+        // put() returns false on a disk that cannot be written: without the file there is no
+        // document, so the surrounding transaction takes the invoice and its number back.
+        if (! Storage::disk(config('shop.invoice.disk'))->put($path, $this->pdf->render($invoice))) {
+            throw new RuntimeException("The PDF of document {$number} could not be stored.");
+        }
+
         $invoice->update(['pdf_path' => $path]);
 
         return $invoice;
@@ -230,19 +237,22 @@ class InvoiceIssuer
     {
         $order->loadMissing('items');
         $billing = $order->billing_address;
-        $issuedAt = now()->toDateString();
+        // The dates on a document are German calendar days; the application runs in UTC.
+        $now = now('Europe/Berlin');
+        $issuedAt = $now->toDateString();
+        $paidAt = $order->paid_at?->timezone('Europe/Berlin');
 
         return [
             'type' => $type->value,
             'number' => $number,
             'issued_at' => $issuedAt,
-            'service_date' => $order->paid_at?->toDateString() ?? $issuedAt,
-            'due_date' => now()->addDays((int) config('shop.invoice.due_days'))->toDateString(),
+            'service_date' => $paidAt?->toDateString() ?? $issuedAt,
+            'due_date' => $now->addDays((int) config('shop.invoice.due_days'))->toDateString(),
             'references' => $references === null ? null : [
                 'number' => $references->number,
                 'issued_at' => $references->issued_at->toDateString(),
             ],
-            'order' => ['number' => $order->number, 'uuid' => $order->uuid, 'placed_at' => $order->created_at?->toDateTimeString()],
+            'order' => ['number' => $order->number, 'uuid' => $order->uuid, 'placed_at' => $order->created_at?->timezone('Europe/Berlin')->toDateTimeString()],
             'seller' => config('shop.seller'),
             'buyer' => [
                 'name' => $order->customerName(),
@@ -291,7 +301,7 @@ class InvoiceIssuer
             ],
             'payment' => [
                 'gateway' => $order->payment_gateway,
-                'paid_at' => $order->paid_at?->toDateTimeString(),
+                'paid_at' => $paidAt?->toDateTimeString(),
             ],
         ];
     }

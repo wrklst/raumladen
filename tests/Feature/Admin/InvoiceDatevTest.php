@@ -236,6 +236,17 @@ test('an empty period is reported instead of producing an empty file', function 
     Storage::disk('local')->assertDirectoryEmpty('datev');
 });
 
+test('a file that cannot be stored leaves the documents unexported', function () {
+    $invoice = issuedInvoice();
+    // A directory where the file should be: put() returns false.
+    Storage::disk('local')->makeDirectory('datev/EXTF_Buchungsstapel_20260601_20260630_1.csv');
+
+    $this->post(route('admin.datev.store'), ['from' => '2026-06-01', 'to' => '2026-06-30'])
+        ->assertSessionHasErrors(['from' => 'The DATEV file could not be stored. Nothing was exported.']);
+
+    expect(DatevExport::query()->count())->toBe(0)->and($invoice->refresh()->datev_export_id)->toBeNull();
+});
+
 test('a domestic rate without a mapped account aborts the whole export', function () {
     $invoice = issuedInvoice(taxSummary: [['rate' => 5.0, 'category' => 'S', 'net' => 1000, 'tax' => 50, 'gross' => 1050]]);
 
